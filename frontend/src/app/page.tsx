@@ -40,7 +40,9 @@ const Leaf = (content: any, tooltip: string) => ({
 
 const scriptSchema = {
   state: {
-    distance: Leaf(<>float<UnitInfo>meters, VL53L0X</UnitInfo></>, "Distance measured by the time-of-flight sensor"),
+    distance_left: Leaf(<>float<UnitInfo>meters, VL53L0X</UnitInfo></>, "Left distance, capped at 2 m"),
+    distance_center: Leaf(<>float<UnitInfo>meters, VL53L0X</UnitInfo></>, "Center distance, capped at 2 m"),
+    distance_right: Leaf(<>float<UnitInfo>meters, VL53L0X</UnitInfo></>, "Right distance, capped at 2 m"),
     effort: { 
       x: Leaf(<>float<UnitInfo>unitless normalized, current setpoint</UnitInfo></>, "How much effort (PWM) is applied to the motor - negative values are backwards, positive forward. x is left motor"), 
       y: Leaf(<>float<UnitInfo>unitless normalized, current setpoint</UnitInfo></>, "How much effort (PWM) is applied to the motor - negative values are backwards, positive forward. y is right motor") 
@@ -73,7 +75,9 @@ const scriptSchema = {
     power_supply: Leaf(<>float<UnitInfo>Watts, INA219</UnitInfo></>, "Power consumed by ESP32, sensors and LEDs"),
     stamps: {
       state: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Timestamp of when the state message was sent from the robot"),
-      distance: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Timestamp of the measurement"),
+      distance_left: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Last valid left distance"),
+      distance_center: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Last valid center distance"),
+      distance_right: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Last valid right distance"),
       effort: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Timestamp of the measurement"),
       accel: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Timestamp of the measurement"),
       gyro: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Timestamp of the measurement"),
@@ -315,7 +319,7 @@ export default function Home() {
     }
   }, [logs, activeWorkspace]);
   
-  const defaultCode = `${lockedFunctionSignature}\n    if state.distance < 0.5:\n        control.effort.x = 0\n        control.effort.y = 0\n    else:\n        control.effort.x = 1\n        control.effort.y = 1\n    return control\n`;
+  const defaultCode = `${lockedFunctionSignature}\n    if state.distance_center < 0.5:\n        control.effort.x = 0\n        control.effort.y = 0\n    else:\n        control.effort.x = 1\n        control.effort.y = 1\n    return control\n`;
   const [code, setCode] = useState(defaultCode);
   const [scriptName, setScriptName] = useState("control.py");
   
@@ -708,7 +712,7 @@ export default function Home() {
                   nextChannels[k] = {
                       key: k,
                       color: chartColors[Object.keys(nextChannels).length % chartColors.length],
-                      visible: k.startsWith('effort.') || k === 'distance' || k.startsWith('gyro.'),
+                      visible: k.startsWith('effort.') || k.startsWith('distance_') || k.startsWith('gyro.'),
                       focused: k === 'mag.x',
                       y_offset: 0,
                       y_scale: 2,

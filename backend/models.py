@@ -14,7 +14,9 @@ class Vector3:
 @dataclass
 class Stamps:
     state: float = 0.0
-    distance: float = 0.0
+    distance_left: float = 0.0
+    distance_center: float = 0.0
+    distance_right: float = 0.0
     effort: float = 0.0
     accel: float = 0.0
     gyro: float = 0.0
@@ -33,7 +35,9 @@ class Stamps:
 
 @dataclass
 class RobotState:
-    distance: float
+    distance_left: float
+    distance_center: float
+    distance_right: float
     effort: Vector2
     linear_acceleration: Vector3
     angular_velocity: Vector3
