@@ -40,7 +40,17 @@ const Leaf = (content: any, tooltip: string) => ({
 
 const scriptSchema = {
   state: {
-    distance: Leaf(<>float<UnitInfo>meters, VL53L0X</UnitInfo></>, "Distance measured by the time-of-flight sensor"),
+    distance_left: Leaf(<>float<UnitInfo>meters, VL53L0X</UnitInfo></>, "Left distance, capped at 2 m"),
+    distance_center: Leaf(<>float<UnitInfo>meters, VL53L0X</UnitInfo></>, "Center distance, capped at 2 m"),
+    distance_right: Leaf(<>float<UnitInfo>meters, VL53L0X</UnitInfo></>, "Right distance, capped at 2 m"),
+    motor_position: {
+      x: Leaf(<>float<UnitInfo>rad, left</UnitInfo></>, "Continuous left output shaft angle since the first encoder sample"),
+      y: Leaf(<>float<UnitInfo>rad, right</UnitInfo></>, "Continuous right output shaft angle since the first encoder sample")
+    },
+    motor_velocity: {
+      x: Leaf(<>float<UnitInfo>rad/s, left</UnitInfo></>, "Measured left output shaft angular velocity"),
+      y: Leaf(<>float<UnitInfo>rad/s, right</UnitInfo></>, "Measured right output shaft angular velocity")
+    },
     effort: { 
       x: Leaf(<>float<UnitInfo>unitless normalized, current setpoint</UnitInfo></>, "How much effort (PWM) is applied to the motor - negative values are backwards, positive forward. x is left motor"), 
       y: Leaf(<>float<UnitInfo>unitless normalized, current setpoint</UnitInfo></>, "How much effort (PWM) is applied to the motor - negative values are backwards, positive forward. y is right motor") 
@@ -73,7 +83,11 @@ const scriptSchema = {
     power_supply: Leaf(<>float<UnitInfo>Watts, INA219</UnitInfo></>, "Power consumed by ESP32, sensors and LEDs"),
     stamps: {
       state: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Timestamp of when the state message was sent from the robot"),
-      distance: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Timestamp of the measurement"),
+      distance_left: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Last valid left distance"),
+      distance_center: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Last valid center distance"),
+      distance_right: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Last valid right distance"),
+      motor_position: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Last paired encoder measurement"),
+      motor_velocity: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Last valid velocity estimate"),
       effort: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Timestamp of the measurement"),
       accel: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Timestamp of the measurement"),
       gyro: Leaf(<>float<UnitInfo>ms Since Boot</UnitInfo></>, "Timestamp of the measurement"),
@@ -315,7 +329,7 @@ export default function Home() {
     }
   }, [logs, activeWorkspace]);
   
-  const defaultCode = `${lockedFunctionSignature}\n    if state.distance < 0.5:\n        control.effort.x = 0\n        control.effort.y = 0\n    else:\n        control.effort.x = 1\n        control.effort.y = 1\n    return control\n`;
+  const defaultCode = `${lockedFunctionSignature}\n    if state.distance_center < 0.5:\n        control.effort.x = 0\n        control.effort.y = 0\n    else:\n        control.effort.x = 1\n        control.effort.y = 1\n    return control\n`;
   const [code, setCode] = useState(defaultCode);
   const [scriptName, setScriptName] = useState("control.py");
   
@@ -667,6 +681,10 @@ export default function Home() {
           
           const newHz: any = {};
           for (const key of Object.keys(s)) {
+              if (d[key] === null) {
+                recentStampsRef.current[key] = [];
+                continue;
+              }
               if (!recentStampsRef.current[key]) recentStampsRef.current[key] = [];
               const history = recentStampsRef.current[key];
               const stamp = s[key];
@@ -708,10 +726,10 @@ export default function Home() {
                   nextChannels[k] = {
                       key: k,
                       color: chartColors[Object.keys(nextChannels).length % chartColors.length],
-                      visible: k.startsWith('effort.') || k === 'distance' || k.startsWith('gyro.'),
+                      visible: k.startsWith('effort.') || k.startsWith('motor_velocity.') || k.startsWith('distance_') || k.startsWith('gyro.'),
                       focused: k === 'mag.x',
                       y_offset: 0,
-                      y_scale: 2,
+                      y_scale: k.startsWith('motor_') ? 20 : 2,
                       grid_size: 1,
                       trigger_type: 'None',
                       trigger_level: 0
@@ -1112,7 +1130,9 @@ export default function Home() {
                  }}
                  onClick={(e) => e.stopPropagation()}
                />
-               <span className="font-mono text-xs" style={isPlotted ? { color, fontWeight: isFocused || hoveredChannelKey === fullKey ? 'bold' : 'normal' } : { color: 'var(--muted-foreground)' }}>{fullKey}</span>
+               <span className="font-mono text-xs" title={fullKey} style={isPlotted ? { color, fontWeight: isFocused || hoveredChannelKey === fullKey ? 'bold' : 'normal' } : { color: 'var(--muted-foreground)' }}>
+                 {baseKey === 'motor_position' || baseKey === 'motor_velocity' ? (fullKey.endsWith('.x') ? 'Left (x)' : 'Right (y)') : fullKey}
+               </span>
              </div>
              <div className="flex items-center gap-3">
                <span className="font-mono text-[10px] text-muted-foreground/70 w-12 text-right" style={isPlotted ? { color: `${color}99` } : {}}>{hz} Hz</span>
@@ -1124,11 +1144,12 @@ export default function Home() {
     return Object.keys(obj).map(k => {
        const fullKey = parentKey ? `${parentKey}.${k}` : k;
        if (typeof obj[k] === 'number') return renderTree(obj[k], fullKey);
+       const label = k === 'motor_position' ? 'Motor position (rad)' : k === 'motor_velocity' ? 'Motor velocity (rad/s)' : k;
        return (
           <div key={fullKey} className={parentKey ? "ml-4 mt-2" : "mt-2"}>
-             <div className="text-[10px] font-semibold text-foreground uppercase tracking-wider mb-1 bg-muted/30 px-2 py-1 rounded">{k}</div>
+             <div className="text-[10px] font-semibold text-foreground uppercase tracking-wider mb-1 bg-muted/30 px-2 py-1 rounded">{label}</div>
              <div className="border-l-2 border-border/50 pl-3 ml-1">
-               {renderTree(obj[k], fullKey)}
+               {obj[k] === null ? <span className="text-xs text-muted-foreground">Unavailable</span> : renderTree(obj[k], fullKey)}
              </div>
           </div>
        );

@@ -502,14 +502,24 @@ def _write_script(name: str, code: str) -> str:
     file_path.write_text(code, encoding='utf-8')
     return file_name
 
+def _motor_vector(sample: pb2.StateVector2) -> Vector2 | None:
+    if not sample.HasField('state'):
+        return None
+    return Vector2(x=sample.state.x, y=sample.state.y)
+
+
 def decode_state(data: bytes) -> RobotState:
     msg = pb2.State()
     msg.ParseFromString(data)
     
     stamps = Stamps(
         state=msg.header.stamp,
-        distance=msg.distance.header.stamp,
+        distance_left=msg.distance_left.header.stamp,
+        distance_center=msg.distance_center.header.stamp,
+        distance_right=msg.distance_right.header.stamp,
         effort=msg.effort.header.stamp,
+        motor_position=msg.motor_position.header.stamp,
+        motor_velocity=msg.motor_velocity.header.stamp,
         accel=msg.linear_acceleration.header.stamp,
         gyro=msg.angular_velocity.header.stamp,
         mag=msg.magnetic_field.header.stamp,
@@ -527,8 +537,12 @@ def decode_state(data: bytes) -> RobotState:
     )
     
     return RobotState(
-        distance=msg.distance.state,
+        distance_left=msg.distance_left.state,
+        distance_center=msg.distance_center.state,
+        distance_right=msg.distance_right.state,
         effort=Vector2(x=msg.effort.state.x, y=msg.effort.state.y),
+        motor_position=_motor_vector(msg.motor_position),
+        motor_velocity=_motor_vector(msg.motor_velocity),
         linear_acceleration=Vector3(x=msg.linear_acceleration.state.x, y=msg.linear_acceleration.state.y, z=msg.linear_acceleration.state.z),
         angular_velocity=Vector3(x=msg.angular_velocity.state.x, y=msg.angular_velocity.state.y, z=msg.angular_velocity.state.z),
         magnetic_field=Vector3(x=msg.magnetic_field.state.x, y=msg.magnetic_field.state.y, z=msg.magnetic_field.state.z),
@@ -708,8 +722,12 @@ async def udp_loop():
             state_dict = {
                 'type': 'state',
                 'data': {
-                    'distance': state.distance,
+                    'distance_left': state.distance_left,
+                    'distance_center': state.distance_center,
+                    'distance_right': state.distance_right,
                     'effort': {'x': state.effort.x, 'y': state.effort.y},
+                    'motor_position': vars(state.motor_position) if state.motor_position is not None else None,
+                    'motor_velocity': vars(state.motor_velocity) if state.motor_velocity is not None else None,
                     'accel': {'x': state.linear_acceleration.x, 'y': state.linear_acceleration.y, 'z': state.linear_acceleration.z},
                     'gyro': {'x': state.angular_velocity.x, 'y': state.angular_velocity.y, 'z': state.angular_velocity.z},
                     'mag': {'x': state.magnetic_field.x, 'y': state.magnetic_field.y, 'z': state.magnetic_field.z},
